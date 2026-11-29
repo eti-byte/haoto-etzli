@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>האוטו אצלי!</title>
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="האוטו אצלי!">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+:root{--teal:#0f766e;--ink:#1f2937;--mut:#6b7280;--line:#e5e7eb;--bg:#f5f7f7;--card:#fff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"Segoe UI",Arial,sans-serif}
+header{background:var(--teal);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;justify-content:space-between}
+header h1{margin:0;font-size:20px}
+header .me{font-size:14px;opacity:.9;background:rgba(255,255,255,.15);border:0;color:#fff;border-radius:14px;padding:4px 10px}
+main{max-width:560px;margin:0 auto;padding:12px 12px calc(24px + env(safe-area-inset-bottom))}
+.nav{display:flex;align-items:center;justify-content:space-between;margin:4px 0 10px}
+.nav button{background:#fff;border:1px solid var(--line);border-radius:10px;width:44px;height:40px;font-size:20px}
+.nav b{font-size:18px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.dow{text-align:center;font-size:12px;color:var(--mut);padding:2px 0}
+.cell{background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:64px;padding:3px;display:flex;flex-direction:column;gap:2px;cursor:pointer}
+.cell.past{opacity:.45;cursor:default}
+.cell.today{border:2px solid var(--teal)}
+.cell .n{font-size:12px;color:var(--mut)}
+.slot{border-radius:6px;font-size:11px;padding:2px 3px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.slot.free{background:#f3f4f6;color:#9ca3af}
+.legend{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0;font-size:13px}
+.legend span{display:inline-flex;align-items:center;gap:4px}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.card{background:#fff;border-radius:14px;padding:18px;margin-top:20px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+label{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
+input{width:100%;font-size:18px;padding:10px;border:1px solid var(--line);border-radius:10px;direction:ltr;text-align:right}
+.names{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.names button{padding:12px;border-radius:10px;border:2px solid var(--line);background:#fff;font-size:17px}
+.names button.on{border-color:var(--teal);background:#ecfdf5}
+.btn{display:block;width:100%;padding:13px;border-radius:12px;border:0;font-size:17px;margin-top:10px;background:var(--teal);color:#fff}
+.btn.sec{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.btn.red{background:#b91c1c}
+.btn.wa{background:#16a34a}
+.shade{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.sheet{background:#fff;width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+.sheet h3{margin:0 0 6px}
+.who{margin:10px 0 0;padding:10px;border-radius:10px;background:#f9fafb}
+.msg{color:#b91c1c;margin-top:8px;min-height:20px}
+.toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:20px;font-size:15px;z-index:9}
+.hint{font-size:13px;color:var(--mut);margin-top:14px;text-align:center}
+</style>
+</head>
+<body>
+<header><h1>🚗 האוטו אצלי!</h1><button class="me" id="me" hidden></button></header>
+<main id="app"></main>
+<script src="config.js"></script>
+<script>
+const HE_MONTHS = ["ינואר","פברואר","מרץ","אפריל","מאי","יוני","יולי","אוגוסט","ספטמבר","אוקטובר","נובמבר","דצמבר"];
+const HE_DAYS = ["א׳","ב׳","ג׳","ד׳","ה׳","ו׳","ש׳"];
+const HE_DAYS_LONG = ["ראשון","שני","שלישי","רביעי","חמישי","שישי","שבת"];
+const SLOT_LABEL = { day: "כל היום", am: "עד 18:00", pm: "מ-18:00" };
+const NAMES = ["אתי","אביתר","דרור","שרה"];
+const store = { get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }, set(k,v){ try { localStorage.setItem(k,v); } catch(e){} }, del(k){ try { localStorage.removeItem(k); } catch(e){} } };
+let ME = store.get("car-name"), CODE = store.get("car-code"), PEOPLE = [], BOOKINGS = [];
+let view = new Date(); view.setDate(1);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const iso = d => d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+const todayIso = () => iso(new Date());
+const slotsOf = dateIso => new Date(dateIso + "T12:00:00").getDay() === 4 ? ["am","pm"] : ["day"];
+const colorOf = n => (PEOPLE.find(p => p.name === n) || {}).color || "#6b7280";
+function toast(t){ const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.appendChild(e); setTimeout(() => e.remove(), 2600); }
+
+async function api(body){
+  if (!window.API_URL) throw new Error("האפליקציה עוד לא חוברה לגיליון");
+  const r = await fetch(window.API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ code: CODE, name: ME, ...body }) });
+  const j = await r.json();
+  if (j.people) PEOPLE = j.people; if (j.bookings) BOOKINGS = j.bookings;
+  if (!j.ok) throw new Error(j.error || "משהו השתבש");
+  return j;
+}
+function bookingOf(date, slot){
+  return BOOKINGS.find(b => b.date === date && (b.slot === slot || b.slot === "day" || slot === "day"));
+}
+
+// ---------- first time on this phone ----------
+function loginView(){
+  $("#me").hidden = true;
+  let pick = ME || "";
+  const draw = (msg) => {
+    $("#app").innerHTML = `<div class="card"><h2 style="margin:0 0 4px">ברוכים הבאים!</h2><div style="color:var(--mut)">פעם אחת בטלפון הזה, ואז זה נשמר.</div>
+      <label>מי את/ה?</label><div class="names">${NAMES.map(n => `<button type="button" data-n="${esc(n)}" class="${n === pick ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
+      <label for="code">הקוד המשפחתי</label><input id="code" inputmode="numeric" autocomplete="off" value="${esc(CODE || "")}">
+      <label for="phone">מספר הטלפון שלך (בשביל הודעות וואטסאפ)</label><input id="phone" type="tel" inputmode="tel" placeholder="05X-XXXXXXX">
+      <button class="btn" id="go">כניסה</button><div class="msg">${esc(msg || "")}</div></div>`;
+    document.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { pick = b.dataset.n; draw(); });
+    $("#go").onclick = async () => {
+      const code = $("#code").value.trim(), phone = $("#phone").value.trim();
+      if (!pick) return draw("בחר/י את השם שלך");
+      if (!code) return draw("כתוב/כתבי את הקוד המשפחתי");
+      if (phone.replace(/\D/g, "").length < 9) return draw("כתוב/כתבי מספר טלפון");
+      ME = pick; CODE = code;
+      try { await api({ action: "login", phone }); store.set("car-name", ME); store.set("car-code", CODE); calendarView(); }
+      catch (e) { ME = null; draw(e.message); }
+    };
+  };
+  draw();
+}
+
+// ---------- the calendar ----------
+function calendarView(){
+  $("#me").hidden = false; $("#me").textContent = ME + " ▾";
+  const y = view.getFullYear(), m = view.getMonth();
+  const first = new Date(y, m, 1), days = new Date(y, m + 1, 0).getDate(), t = todayIso();
+  let cells = "";
+  for (let i = 0; i < first.getDay(); i++) cells += "<div></div>";
+  for (let d = 1; d <= days; d++) {
+    const di = iso(new Date(y, m, d)), past = di < t;
+    const slots = slotsOf(di).map(s => { const b = bookingOf(di, s);
+      return b ? `<div class="slot" style="background:${colorOf(b.name)}">${slotsOf(di).length > 1 ? (s === "am" ? "עד 18 " : "מ-18 ") : ""}${esc(b.name)}</div>`
+               : `<div class="slot free">${slotsOf(di).length > 1 ? (s === "am" ? "עד 18" : "מ-18") : "פנוי"}</div>`; }).join("");
+    cells += `<div class="cell ${past ? "past" : ""} ${di === t ? "today" : ""}" data-d="${di}"><span class="n">${d}</span>${slots}</div>`;
+  }
+  $("#app").innerHTML = `<div class="nav"><button id="prev" aria-label="החודש הקודם">›</button><b>${HE_MONTHS[m]} ${y}</b><button id="next" aria-label="החודש הבא">‹</button></div>
+    <div class="grid">${HE_DAYS.map(x => `<div class="dow">${x}</div>`).join("")}${cells}</div>
+    <div class="legend">${PEOPLE.map(p => `<span><i style="background:${p.color}"></i>${esc(p.name)}</span>`).join("")}</div>
+    <div class="hint">לחצו על יום כדי לשריין את האוטו</div>`;
+  $("#prev").onclick = () => { view.setMonth(view.getMonth() - 1); calendarView(); };
+  $("#next").onclick = () => { view.setMonth(view.getMonth() + 1); calendarView(); };
+  document.querySelectorAll("[data-d]").forEach(c => c.onclick = () => { if (c.dataset.d >= todayIso()) daySheet(c.dataset.d); });
+}
+
+function waLink(person, dateIso, slot){
+  let ph = String(person.phone || "").replace(/\D/g, ""); if (ph.startsWith("0")) ph = "972" + ph.slice(1);
+  const d = new Date(dateIso + "T12:00:00"), when = `יום ${HE_DAYS_LONG[d.getDay()]} ${d.getDate()}.${d.getMonth()+1}` + (slot !== "day" ? " " + SLOT_LABEL[slot] : "");
+  const text = `היי ${person.name}, שריינת את האוטו ל${when}. אפשר שאני אקח אותו במקומך? (מהאפליקציה האוטו אצלי!)`;
+  return (ph ? "https://wa.me/" + ph : "https://wa.me/") + "?text=" + encodeURIComponent(text);
+}
+
+function daySheet(dateIso){
+  const d = new Date(dateIso + "T12:00:00");
+  const isAdmin = ME === "אתי";
+  const rows = slotsOf(dateIso).map(s => {
+    const b = bookingOf(dateIso, s), label = slotsOf(dateIso).length > 1 ? `<b>${SLOT_LABEL[s]}</b><br>` : "";
+    if (!b) return `<div class="who">${label}פנוי</div><button class="btn" data-book="${s}">אני לוקח/ת את האוטו${s !== "day" ? " (" + SLOT_LABEL[s] + ")" : ""}</button>`;
+    if (b.name === ME) return `<div class="who">${label}שמור לך ✓</div><button class="btn red" data-cancel="${s}">ביטול השריון שלי</button>`;
+    const p = PEOPLE.find(x => x.name === b.name) || { name: b.name, phone: "" };
+    return `<div class="who">${label}שמור ל<b style="color:${colorOf(b.name)}">${esc(b.name)}</b></div>
+      <a class="btn wa" style="text-align:center;text-decoration:none" href="${esc(waLink(p, dateIso, s))}" target="_blank" rel="noopener">בקשה מ${esc(b.name)} לפנות (וואטסאפ)</a>
+      ${isAdmin ? `<button class="btn sec" data-admin="${s}">הסרת השריון (מנהלת)</button>` : ""}`;
+  }).join("");
+  const sh = document.createElement("div"); sh.className = "shade";
+  sh.innerHTML = `<div class="sheet"><h3>יום ${HE_DAYS_LONG[d.getDay()]}, ${d.getDate()} ב${HE_MONTHS[d.getMonth()]}</h3>${rows}<button class="btn sec" data-close>סגירה</button><div class="msg"></div></div>`;
+  document.body.appendChild(sh);
+  const close = () => sh.remove();
+  sh.onclick = e => { if (e.target === sh || e.target.hasAttribute("data-close")) close(); };
+  const run = async (body, done) => { try { await api(body); close(); toast(done); calendarView(); } catch (e) { sh.querySelector(".msg").textContent = e.message; calendarView(); } };
+  sh.querySelectorAll("[data-book]").forEach(b => b.onclick = () => run({ action: "book", date: dateIso, slot: b.dataset.book }, "האוטו שמור לך 🚗"));
+  sh.querySelectorAll("[data-cancel]").forEach(b => b.onclick = () => run({ action: "cancel", date: dateIso, slot: b.dataset.cancel }, "השריון בוטל"));
+  sh.querySelectorAll("[data-admin]").forEach(b => b.onclick = () => {
+    if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "לחיצה נוספת להסרה"; return; }
+    const admin = prompt("קוד מנהלת"); if (!admin) return;
+    run({ action: "cancel", date: dateIso, slot: b.dataset.admin, admin }, "השריון הוסר"); });
+}
+
+async function refresh(){ try { await api({ action: "list" }); if (ME) calendarView(); } catch (e) { if (/קוד/.test(e.message)) { store.del("car-code"); CODE = null; loginView(); } } }
+$("#me").onclick = () => { if (confirm("להחליף משתמש בטלפון הזה?")) { store.del("car-name"); ME = null; loginView(); } };
+if (ME && CODE) { calendarView(); refresh(); } else loginView();
+document.addEventListener("visibilitychange", () => { if (!document.hidden && ME && CODE) refresh(); });
+setInterval(() => { if (!document.hidden && ME && CODE) refresh(); }, 60000);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
