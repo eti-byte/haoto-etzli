@@ -153,7 +153,13 @@ function daySheet(dateIso){
       ${isAdmin ? `<button class="btn sec" data-admin="${s}">הסרת השריון (מנהלת)</button>` : ""}`;
   }).join("");
   const sh = document.createElement("div"); sh.className = "shade";
-  sh.innerHTML = `<div class="sheet"><h3>יום ${HE_DAYS_LONG[d.getDay()]}, ${d.getDate()} ב${HE_MONTHS[d.getMonth()]}</h3>${rows}<button class="btn sec" data-close>סגירה</button><div class="msg"></div></div>`;
+  // a range of days from this one (Eti, 29 Nov 2026: "טווחים של תאריכים ולא כל יום בנפרד")
+  const range = `<details style="margin-top:12px"><summary style="cursor:pointer;color:var(--teal);font-weight:600">כמה ימים ברצף מהיום הזה</summary>
+      <label for="rto">עד תאריך (כולל)</label><input id="rto" type="date" min="${dateIso}" value="${dateIso}">
+      <button class="btn" data-range="book">שריון כל הימים</button>
+      <button class="btn sec" data-range="cancel">ביטול השריונים שלי בימים האלה</button>
+      <div class="rmsg msg"></div></details>`;
+  sh.innerHTML = `<div class="sheet"><h3>יום ${HE_DAYS_LONG[d.getDay()]}, ${d.getDate()} ב${HE_MONTHS[d.getMonth()]}</h3>${rows}${range}<button class="btn sec" data-close>סגירה</button><div class="msg"></div></div>`;
   document.body.appendChild(sh);
   const close = () => sh.remove();
   sh.onclick = e => { if (e.target === sh || e.target.hasAttribute("data-close")) close(); };
@@ -164,6 +170,35 @@ function daySheet(dateIso){
     if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "לחיצה נוספת להסרה"; return; }
     const admin = prompt("קוד מנהלת"); if (!admin) return;
     run({ action: "cancel", date: dateIso, slot: b.dataset.admin, admin }, "השריון הוסר"); });
+  // the range: every day from this one to the chosen date, Thursday's two parts included
+  const daysTo = to => { const out = []; let x = new Date(dateIso + "T12:00:00"); const end = new Date(to + "T12:00:00");
+    while (x <= end && out.length < 62) { out.push(iso(x)); x.setDate(x.getDate() + 1); } return out; };
+  const short = di => { const x = new Date(di + "T12:00:00"); return x.getDate() + "." + (x.getMonth() + 1); };
+  const rmsg = t => { sh.querySelector(".rmsg").innerHTML = t; };
+  sh.querySelectorAll("[data-range]").forEach(btn => btn.onclick = async () => {
+    const to = sh.querySelector("#rto").value; if (!to || to < dateIso) return rmsg("בחר/י תאריך סיום");
+    try { await api({ action: "list" }); } catch (e) { return rmsg(esc(e.message)); }   // the newest bookings first
+    const wanted = []; daysTo(to).forEach(di => slotsOf(di).forEach(s => wanted.push({ date: di, slot: s })));
+    if (btn.dataset.range === "cancel") {
+      const mine = wanted.filter(w => BOOKINGS.some(b => b.date === w.date && b.slot === w.slot && b.name === ME));
+      if (!mine.length) return rmsg("אין לך שריונים בימים האלה");
+      if (btn.dataset.armed !== "1") { btn.dataset.armed = "1"; btn.textContent = `לחיצה נוספת: ביטול ${mine.length} שריונים`; return; }
+      btn.disabled = true; let n = 0;
+      for (const w of mine) { try { await api({ action: "cancel", date: w.date, slot: w.slot }); n++; } catch (e) {} }
+      close(); toast(`בוטלו ${n} שריונים`); calendarView(); return;
+    }
+    const taken = wanted.filter(w => { const b = bookingOf(w.date, w.slot); return b && b.name !== ME; });
+    const mineAlready = wanted.filter(w => { const b = bookingOf(w.date, w.slot); return b && b.name === ME; });
+    const free = wanted.filter(w => !bookingOf(w.date, w.slot));
+    if (!free.length) return rmsg(taken.length ? "כל הימים האלה כבר תפוסים" : "כל הימים האלה כבר שמורים לך");
+    if (taken.length && btn.dataset.armed !== "1") {
+      btn.dataset.armed = "1"; btn.textContent = `לשריין רק את ${free.length} הפנויים`;
+      return rmsg("תפוס: " + taken.map(w => esc(short(w.date) + (w.slot !== "day" ? " " + SLOT_LABEL[w.slot] : "") + " (" + bookingOf(w.date, w.slot).name + ")")).join(", "));
+    }
+    btn.disabled = true; btn.textContent = "משריין..."; let ok = 0; const failed = [];
+    for (const w of free) { try { await api({ action: "book", date: w.date, slot: w.slot }); ok++; } catch (e) { failed.push(short(w.date)); } }
+    close(); toast(`נשמרו ${ok} שריונים` + (failed.length ? ` · לא נשמרו: ${failed.join(", ")}` : "") + (mineAlready.length ? ` · ${mineAlready.length} כבר היו שלך` : "")); calendarView();
+  });
 }
 
 async function refresh(){ try { await api({ action: "list" }); if (ME) calendarView(); } catch (e) { if (/קוד/.test(e.message)) { store.del("car-code"); CODE = null; loginView(); } } }
