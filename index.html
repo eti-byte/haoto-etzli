@@ -62,7 +62,6 @@ const HE_MONTHS = ["ינואר","פברואר","מרץ","אפריל","מאי","�
 const HE_DAYS = ["א׳","ב׳","ג׳","ד׳","ה׳","ו׳","ש׳"];
 const HE_DAYS_LONG = ["ראשון","שני","שלישי","רביעי","חמישי","שישי","שבת"];
 const SLOT_LABEL = { day: "כל היום", am: "עד 18:00", pm: "מ-18:00" };
-const NAMES = ["אתי","אביתר","דרור","שרה"];
 const store = { get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }, set(k,v){ try { localStorage.setItem(k,v); } catch(e){} }, del(k){ try { localStorage.removeItem(k); } catch(e){} } };
 let ME = store.get("car-name"), CODE = store.get("car-code"), PEOPLE = [], BOOKINGS = [];
 let view = new Date(); view.setDate(1);
@@ -87,27 +86,33 @@ function bookingOf(date, slot){
 }
 
 // ---------- first time on this phone ----------
+// step 1: the family code; step 2: who you are (the names come from the sheet's "people" tab) and your phone
 function loginView(){
-  $("#me").hidden = true;
-  let pick = ME || "";
-  const draw = (msg) => {
-    $("#app").innerHTML = `<div class="card"><h2 style="margin:0 0 4px">ברוכים הבאים!</h2><div style="color:var(--mut)">פעם אחת בטלפון הזה, ואז זה נשמר.</div>
-      <label>מי את/ה?</label><div class="names">${NAMES.map(n => `<button type="button" data-n="${esc(n)}" class="${n === pick ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
-      <label for="code">הקוד המשפחתי</label><input id="code" inputmode="numeric" autocomplete="off" value="${esc(CODE || "")}">
-      <label for="phone">מספר הטלפון שלך (בשביל הודעות וואטסאפ)</label><input id="phone" type="tel" inputmode="tel" placeholder="05X-XXXXXXX">
-      <button class="btn" id="go">כניסה</button><div class="msg">${esc(msg || "")}</div></div>`;
-    document.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { pick = b.dataset.n; draw(); });
+  $("#me").hidden = true; ME = null;
+  const card = h => { $("#app").innerHTML = `<div class="card"><h2 style="margin:0 0 4px">ברוכים הבאים!</h2><div style="color:var(--mut)">פעם אחת בטלפון הזה, ואז זה נשמר.</div>${h}</div>`; };
+  const step1 = (msg) => {
+    card(`<label for="code">הקוד המשפחתי</label><input id="code" inputmode="numeric" autocomplete="off" value="${esc(CODE || "")}">
+      <button class="btn" id="go">המשך</button><div class="msg">${esc(msg || "")}</div>`);
     $("#go").onclick = async () => {
-      const code = $("#code").value.trim(), phone = $("#phone").value.trim();
-      if (!pick) return draw("בחר/י את השם שלך");
-      if (!code) return draw("כתוב/כתבי את הקוד המשפחתי");
-      if (phone.replace(/\D/g, "").length < 9) return draw("כתוב/כתבי מספר טלפון");
-      ME = pick; CODE = code;
-      try { await api({ action: "login", phone }); store.set("car-name", ME); store.set("car-code", CODE); calendarView(); }
-      catch (e) { ME = null; draw(e.message); }
+      CODE = $("#code").value.trim(); if (!CODE) return step1("כתוב/כתבי את הקוד המשפחתי");
+      try { const j = await api({ action: "people" }); step2(j.people || []); } catch (e) { step1(e.message); }
     };
   };
-  draw();
+  const step2 = (people, msg, pick = "", phone = "") => {
+    card(`<label>מי את/ה?</label><div class="names">${people.map(p => `<button type="button" data-n="${esc(p.name)}" class="${p.name === pick ? "on" : ""}" style="${p.name === pick ? "border-color:" + p.color : ""}">${esc(p.name)}</button>`).join("")}</div>
+      <label for="phone">מספר הטלפון שלך (בשביל הודעות וואטסאפ)</label><input id="phone" type="tel" inputmode="tel" placeholder="05X-XXXXXXX" value="${esc(phone)}">
+      <button class="btn" id="go">כניסה</button><div class="msg">${esc(msg || "")}</div>`);
+    document.querySelectorAll("[data-n]").forEach(b => b.onclick = () => step2(people, "", b.dataset.n, $("#phone").value));
+    $("#go").onclick = async () => {
+      const ph = $("#phone").value.trim();
+      if (!pick) return step2(people, "בחר/י את השם שלך", pick, ph);
+      if (ph.replace(/\D/g, "").length < 9) return step2(people, "כתוב/כתבי מספר טלפון", pick, ph);
+      ME = pick;
+      try { await api({ action: "login", phone: ph }); store.set("car-name", ME); store.set("car-code", CODE); calendarView(); }
+      catch (e) { ME = null; step2(people, e.message, pick, ph); }
+    };
+  };
+  step1();
 }
 
 // ---------- the calendar ----------
